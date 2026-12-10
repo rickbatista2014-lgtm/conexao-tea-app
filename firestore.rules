@@ -1,0 +1,266 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Função auxiliar para verificar se o usuário está autenticado
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Função auxiliar para verificar se o usuário é administrador
+   function isAdmin() {
+  return isAuthenticated() &&
+    request.auth.uid == 'rHS9ILee8UZyrm55lLK2qftt4i43';
+      
+    }
+
+   // Regras para a coleção "config"
+match /config/{configId} {
+  allow read: if isAuthenticated();
+  allow write: if isAdmin();
+}
+    // Regras para a coleção "empresa_verificacao"
+    match /empresa_verificacao/{solicitacaoId} {
+      allow read: if isAuthenticated() && (
+        request.auth.uid == resource.data.userId || isAdmin()
+      );
+
+      allow create: if isAuthenticated() 
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.status == 'pendente';
+
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // USUÁRIOS
+match /users/{userId} {
+  allow read: if isAuthenticated();
+
+  // Cada usuário só pode criar a própria conta
+ 
+  // Cada usuário só pode criar a própria conta
+  // O saldo inicial deve ser zero ou não estar definido
+  allow create: if isAuthenticated()
+    && request.auth.uid == userId
+    && (
+      !request.resource.data.keys().hasAny(['teaBalance']) ||
+      request.resource.data.teaBalance == 0
+    );
+
+  // A administradora pode editar qualquer conta
+  // O usuário comum não pode alterar campos protegidos
+  allow update: if isAdmin() || (
+    isAuthenticated()
+    && request.auth.uid == userId
+    && !request.resource.data.diff(resource.data)
+      .affectedKeys()
+      .hasAny([
+        'seloEmpresa',
+        'isAdmin',
+        'role',
+        'teaBalance'
+      ])
+  );
+
+
+  // Somente a administradora pode excluir contas
+  allow delete: if isAdmin();
+// Tokens de notificações push de cada usuário
+match /pushTokens/{tokenId} {
+  allow read, write: if isAuthenticated()
+    && request.auth.uid == userId;
+}
+
+// Dados do jogo Meu Bebê
+
+  // Dados do jogo Meu Bebê
+  match /babyGame/{documentId} {
+    // O usuário pode visualizar seu próprio perfil
+    allow read: if isAuthenticated()
+      && request.auth.uid == userId;
+
+    // O cadastro inicial aceita somente os dados básicos
+    allow create: if isAuthenticated()
+      && request.auth.uid == userId
+      && request.resource.data.keys().hasOnly([
+        'name',
+        'sex',
+        'createdAt'
+      ]);
+
+    // O usuário pode atualizar outros dados,
+    // mas não pode alterar as recompensas
+    allow update: if isAuthenticated()
+      && request.auth.uid == userId
+      && !request.resource.data.diff(resource.data)
+        .affectedKeys()
+        .hasAny([
+          'careDay',
+          'careTasks',
+          'stars',
+          'xp',
+          'level'
+        ]);
+
+    // O usuário pode excluir seu próprio perfil
+    allow delete: if isAuthenticated()
+      && request.auth.uid == userId;
+  }
+}
+
+   // ANÚNCIOS PÚBLICOS
+match /ads/{adId} {
+  // Todos podem visualizar os anúncios
+  allow read: if true;
+
+  // Cada usuário só pode criar anúncios em seu próprio nome
+  allow create: if isAuthenticated()
+    && request.resource.data.ownerId == request.auth.uid;
+
+  // O dono ou a administradora podem editar e excluir
+  allow update, delete: if isAdmin() || (
+    isAuthenticated() &&
+    resource.data.ownerId == request.auth.uid
+  );
+}
+
+// PUBLICAÇÕES
+match /posts/{postId} {
+  // Todos podem visualizar as publicações
+  allow read: if true;
+
+  // Usuário só pode criar publicação em seu próprio nome
+  allow create: if isAuthenticated()
+    && (
+      request.resource.data.get('authorId', '') == request.auth.uid ||
+      request.resource.data.get('userId', '') == request.auth.uid ||
+      request.resource.data.get('author', {}).get('id', '') == request.auth.uid
+    );
+
+  // Administradora pode editar qualquer publicação
+  // Usuário pode editar a própria publicação ou interagir
+  allow update: if isAdmin() || (
+    isAuthenticated() && (
+      resource.data.get('authorId', '') == request.auth.uid ||
+      resource.data.get('userId', '') == request.auth.uid ||
+      resource.data.get('author', {}).get('id', '') == request.auth.uid ||
+      request.resource.data.diff(resource.data)
+        .affectedKeys()
+        .hasOnly(['likes', 'likedBy', 'comments', 'shares'])
+    )
+  );
+
+  // Administradora ou autor pode excluir
+  allow delete: if isAdmin() || (
+    isAuthenticated() && (
+      resource.data.get('authorId', '') == request.auth.uid ||
+      resource.data.get('userId', '') == request.auth.uid ||
+      resource.data.get('author', {}).get('id', '') == request.auth.uid
+    )
+  );
+}
+  
+// DENÚNCIAS
+match /reportedItems/{reportId} {
+  allow read: if isAuthenticated() && (
+    resource.data.get('reporterId', '') == request.auth.uid ||
+    isAdmin()
+  );
+
+  allow create: if isAuthenticated()
+    && request.resource.data.get('reporterId', '') == request.auth.uid;
+
+  allow update, delete: if isAdmin();
+}
+// CHAT GLOBAL
+match /globalChat/{id} {
+  allow read, write: if isAuthenticated();
+}
+
+// MENSAGENS
+match /messages/{id} {
+  allow read, write: if isAuthenticated();
+}
+
+// NOTIFICAÇÕES PRIVADAS
+match /notifications/{id} {
+
+  // Cada usuário só pode ler suas próprias notificações
+  allow read: if isAuthenticated()
+    && resource.data.userId == request.auth.uid;
+
+  // O usuário autenticado só pode criar notificações
+  // identificando a si mesmo como remetente
+  allow create: if isAuthenticated()
+    && request.resource.data.senderId == request.auth.uid
+    && request.resource.data.userId is string
+    && request.resource.data.userId != request.auth.uid;
+
+  // O destinatário só pode marcar como lida
+  allow update: if isAuthenticated()
+    && resource.data.userId == request.auth.uid
+    && request.resource.data.diff(resource.data)
+      .affectedKeys()
+      .hasOnly(['read', 'readAt'])
+    && request.resource.data.read == true;
+
+  // Somente o administrador pode excluir
+  allow delete: if isAdmin();
+}
+/// ANÚNCIOS TEA+
+match /teaPlusAds/{adId} {
+  allow read: if true;
+
+  allow create: if isAuthenticated()
+    && (
+      request.resource.data.userId == request.auth.uid ||
+      isAdmin()
+    );
+
+  allow update, delete: if isAdmin() || (
+    isAuthenticated() &&
+    resource.data.userId == request.auth.uid
+  );
+}
+// ADVERTÊNCIAS DO ADMINISTRADOR
+match /adminWarnings/{warningId} {
+
+  // Somente o administrador pode criar advertências
+  allow create: if isAdmin();
+
+  // Administrador ou usuário destinatário pode ler
+  allow read: if isAdmin() ||
+    (
+      isAuthenticated() &&
+      resource.data.userId == request.auth.uid
+    );
+
+  // O administrador pode atualizar.
+  // O destinatário só pode confirmar que leu.
+  allow update: if isAdmin() ||
+    (
+      isAuthenticated() &&
+      resource.data.userId == request.auth.uid &&
+      request.resource.data.diff(resource.data)
+        .affectedKeys()
+        .hasOnly(['read', 'readAt']) &&
+      request.resource.data.read == true
+    );
+
+  // Somente o administrador pode excluir
+  allow delete: if isAdmin();
+}
+     // =========================================
+    // BLOQUEIO PADRÃO
+    // DEVE FICAR SEMPRE NO FINAL
+    // =========================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+  } // fecha databases
+} // fecha service cloud.firestore

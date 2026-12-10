@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">conexao-tea</string>
+    <string name="title_activity_main">conexao-tea</string>
+    <string name="package_name">br.com.conexaotea.app</string>
+    <string name="custom_url_scheme">br.com.conexaotea.app</string>
+    <string name="admob_app_id">ca-app-pub-5168454296961192~8645722212</string>
+</resources>
